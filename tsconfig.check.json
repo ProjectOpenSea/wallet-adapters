@@ -3,7 +3,12 @@
   "compilerOptions": {
     "rootDir": ".",
     "noEmit": true,
-    "types": ["vitest/globals"]
+    "types": ["vitest/globals"],
+    "paths": {
+      "@opensea/wallet-adapters": ["./src/index.ts"],
+      "@opensea/wallet-adapters/viem": ["./src/bridges/viem.ts"],
+      "@opensea/wallet-adapters/ethers": ["./src/bridges/ethers.ts"]
+    }
   },
-  "include": ["./src/**/*", "test"]
+  "include": ["./src/**/*", "test", "examples"]
 }

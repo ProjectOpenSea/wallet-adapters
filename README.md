@@ -20,128 +20,62 @@ pnpm add @opensea/wallet-adapters
 ## Quick start
 
 ```ts
-import { createWalletFromEnv, requireEvmAdapter } from "@opensea/wallet-adapters"
+import {
+  createWalletFromEnv,
+  requireEvmAdapter,
+} from "@opensea/wallet-adapters"
 
-// Auto-detects provider from environment variables
+// Auto-detects the provider from environment variables.
 // Priority: Privy > Fireblocks > Turnkey > Bankr > PrivateKey
 const wallet = requireEvmAdapter(createWalletFromEnv(), "quick start")
 
 const address = await wallet.getAddress()
 const result = await wallet.sendTransaction({
-  to: "0x...",
-  data: "0x...",
+  to: "0x0000000000000000000000000000000000000001",
+  data: "0x",
   value: "0",
   chainId: 8453,
 })
-console.log(`TX hash: ${result.hash}`)
+console.log(`${address} sent ${result.hash}`)
 ```
+
+This is [examples/quick-start.ts](examples/quick-start.ts), which CI type-checks with the other examples.
 
 `createWalletFromEnv()` returns an EVM wallet by default. Pass `{ chainType: "svm" }` for a Solana wallet, which only Privy supports (it reads `PRIVY_SVM_WALLET_ID` instead of `PRIVY_WALLET_ID`). The return type covers both chain families, so narrow it with `requireEvmAdapter` or `isEvmAdapter` before calling EVM-only methods.
 
 ## Adapters
 
-### Privy
+Each adapter has a `fromEnv()` constructor that reads its own environment variables
+([examples/adapters.ts](examples/adapters.ts)).
 
-Server-side wallet through Privy's API. Privy estimates gas and manages nonces.
+| Adapter | How it signs | Required variables |
+| --- | --- | --- |
+| `PrivyAdapter` | Server-side wallet through Privy's API. Privy estimates gas and manages nonces. | `PRIVY_APP_ID`, `PRIVY_APP_SECRET`, `PRIVY_WALLET_ID` |
+| `FireblocksAdapter` | MPC custody through the Fireblocks API. | `FIREBLOCKS_API_KEY`, `FIREBLOCKS_API_SECRET`, `FIREBLOCKS_VAULT_ID` |
+| `TurnkeyAdapter` | HSM-backed signing with P-256 stamp authentication. | `TURNKEY_API_PUBLIC_KEY`, `TURNKEY_API_PRIVATE_KEY`, `TURNKEY_ORGANIZATION_ID`, `TURNKEY_WALLET_ADDRESS`, `TURNKEY_RPC_URL` |
+| `BankrAdapter` | Agent wallet through Bankr's Wallet API. One API key authenticates, and Bankr handles gas, nonces, and broadcast. | `BANKR_API_KEY` |
+| `PrivateKeyAdapter` | Local signing for development and testing. | `PRIVATE_KEY` |
 
-```ts
-import { PrivyAdapter } from "@opensea/wallet-adapters"
-
-const wallet = PrivyAdapter.fromEnv()
-// Requires: PRIVY_APP_ID, PRIVY_APP_SECRET, PRIVY_WALLET_ID
-```
-
-### Fireblocks
-
-MPC custody through the Fireblocks API.
-
-```ts
-import { FireblocksAdapter } from "@opensea/wallet-adapters"
-
-const wallet = FireblocksAdapter.fromEnv()
-// Requires: FIREBLOCKS_API_KEY, FIREBLOCKS_API_SECRET, FIREBLOCKS_VAULT_ID
-```
-
-### Turnkey
-
-HSM-backed signing with P-256 stamp authentication.
-
-```ts
-import { TurnkeyAdapter } from "@opensea/wallet-adapters"
-
-const wallet = TurnkeyAdapter.fromEnv()
-// Requires: TURNKEY_API_PUBLIC_KEY, TURNKEY_API_PRIVATE_KEY,
-//           TURNKEY_ORGANIZATION_ID, TURNKEY_WALLET_ADDRESS, TURNKEY_RPC_URL
-```
-
-### Bankr
-
-Agent wallet through Bankr's Wallet API. One API key authenticates, and Bankr handles gas, nonces, and broadcast.
-
-```ts
-import { BankrAdapter } from "@opensea/wallet-adapters"
-
-const wallet = BankrAdapter.fromEnv()
-// Requires: BANKR_API_KEY
-```
-
-### PrivateKey
-
-Local signing for development and testing. The adapter signs EIP-1559 transactions itself and broadcasts them with `eth_sendRawTransaction`, so any RPC for the target chain works and the node never sees the key.
-
-```ts
-import { PrivateKeyAdapter } from "@opensea/wallet-adapters"
-
-const wallet = PrivateKeyAdapter.fromEnv()
-// Requires: PRIVATE_KEY
-// Optional: RPC_URL (needed to send transactions; nonce, gas and fees come from it)
-//           WALLET_ADDRESS (skips address derivation; not checked against the key)
-```
+`PrivateKeyAdapter` signs EIP-1559 transactions itself and broadcasts them with
+`eth_sendRawTransaction`, so any RPC for the target chain works and the node never sees the key.
+It also reads two optional variables: `RPC_URL`, which it needs to send transactions (nonce, gas
+and fees come from it), and `WALLET_ADDRESS`, which skips address derivation and is not checked
+against the key.
 
 ## Framework bridges
 
-### viem
+`walletAdapterToViemClient(wallet, chain, rpcUrl)` from `@opensea/wallet-adapters/viem` returns a
+standard viem `WalletClient`. `walletAdapterToEthersSigner(wallet, provider)` from
+`@opensea/wallet-adapters/ethers` returns a standard ethers `Signer`. Both throw
+`WrongChainTypeError` when given a Solana wallet. [examples/bridges.ts](examples/bridges.ts) uses
+both.
 
-```ts
-import { walletAdapterToViemClient } from "@opensea/wallet-adapters/viem"
-import { base } from "viem/chains"
-
-const client = await walletAdapterToViemClient(wallet, base, "https://mainnet.base.org")
-// Use as a standard viem WalletClient
-```
-
-### ethers.js
-
-```ts
-import { walletAdapterToEthersSigner } from "@opensea/wallet-adapters/ethers"
-
-const signer = walletAdapterToEthersSigner(wallet, provider)
-// Use as a standard ethers.js Signer
-```
-
-Both bridges throw `WrongChainTypeError` when given a Solana wallet.
-
-`provider` can come from either ethers build, and `new OpenSeaSDK(signer, ...)` from `@opensea/sdk` accepts the signer in ESM and CommonJS projects. The bridge is typed against ethers' ESM declarations, which TypeScript treats as unrelated to the CommonJS ones. An API typed with the CommonJS declarations (`Contract` in a CommonJS project, or `@opensea/seaport-js` in any project) rejects the signer at compile time even though it works at runtime. Cast it to that API's parameter type:
-
-```ts
-import { Contract, type ContractRunner } from "ethers"
-
-const token = new Contract(address, abi, signer as unknown as ContractRunner)
-```
+`provider` can come from either ethers build, and `new OpenSeaSDK(signer, ...)` from `@opensea/sdk` accepts the signer in ESM and CommonJS projects. The bridge is typed against ethers' ESM declarations, which TypeScript treats as unrelated to the CommonJS ones. An API typed with the CommonJS declarations (`Contract` in a CommonJS project, or `@opensea/seaport-js` in any project) rejects the signer at compile time even though it works at runtime. Cast it to that API's parameter type, as the bridges example does for `Contract`: `signer as unknown as ContractRunner`.
 
 ## Capabilities
 
-Each adapter declares what it supports, so callers can check before calling an optional method:
-
-```ts
-if (wallet.capabilities.signMessage) {
-  const sig = await wallet.signMessage?.({ message: "hello" })
-}
-
-if (wallet.capabilities.managedGas) {
-  // No need to estimate gas: the provider handles it
-}
-```
+Each adapter declares what it supports, so callers can check `wallet.capabilities` before calling
+an optional method such as `signMessage`:
 
 | Capability | Privy | Fireblocks | Turnkey | Bankr | PrivateKey |
 |------------|-------|------------|---------|-------|------------|
@@ -152,51 +86,16 @@ if (wallet.capabilities.managedGas) {
 
 ## Observability
 
-Set `onRequest` and `onResponse` to trace adapter calls:
-
-```ts
-wallet.onRequest = (method, params) => {
-  console.log(`→ ${method}`, params)
-}
-wallet.onResponse = (method, result, durationMs) => {
-  console.log(`← ${method} (${durationMs}ms)`, result)
-}
-```
+Set `onRequest` and `onResponse` on an adapter to trace its calls. `onResponse` also receives the
+call's duration in milliseconds. [examples/capabilities-and-observability.ts](examples/capabilities-and-observability.ts)
+shows both hooks and a capability check.
 
 ## Adding a provider
 
-Implement `EvmWalletAdapter` (or `SvmWalletAdapter` for Solana):
-
-```ts
-import type {
-  EvmTransactionRequest,
-  EvmWalletAdapter,
-  SignMessageRequest,
-  SignTypedDataRequest,
-  TransactionResult,
-  WalletCapabilities,
-} from "@opensea/wallet-adapters"
-
-export class MyProviderAdapter implements EvmWalletAdapter {
-  readonly name = "my-provider"
-  readonly chainType = "evm" as const
-  readonly capabilities: WalletCapabilities = {
-    signMessage: true,
-    signTypedData: true,
-    managedGas: true,
-    managedNonce: true,
-  }
-
-  async getAddress(): Promise<string> { /* ... */ }
-  async sendTransaction(tx: EvmTransactionRequest): Promise<TransactionResult> { /* ... */ }
-  async signMessage(request: SignMessageRequest): Promise<string> { /* ... */ }
-  async signTypedData(request: SignTypedDataRequest): Promise<string> { /* ... */ }
-
-  static fromEnv(): MyProviderAdapter { /* ... */ }
-}
-```
-
-Then register it in `createWalletFromEnv()` in `src/factory.ts` so the CLI and tool-sdk detect it from environment variables.
+Implement `EvmWalletAdapter` (or `SvmWalletAdapter` for Solana), as
+[examples/custom-adapter.ts](examples/custom-adapter.ts) does, then register it in
+`createWalletFromEnv()` in `src/factory.ts` so the CLI and tool-sdk detect it from environment
+variables.
 
 ## Contributing
 
