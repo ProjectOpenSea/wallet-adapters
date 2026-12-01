@@ -1,5 +1,16 @@
 # @opensea/wallet-adapters
 
+## 2.1.0
+
+### Minor Changes
+
+- d105ae1: Raise `engines.node` from `>=18.0.0` to `>=22.0.0`. Node 18 and 20 are past end of life, and Node 22 is the oldest supported LTS line. This is a minor release because a project that enforces `engines` (`engine-strict`) on Node 18 or 20 no longer installs it.
+- 88c1ee2: The viem bridge now signs through the adapter. `walletAdapterToViemClient` used to route only `eth_sendTransaction` to the adapter and sent `eth_signTypedData_v4` and `personal_sign` to the RPC endpoint, which cannot sign for the wallet, so `walletClient.signTypedData` and `signMessage` failed and `OpenSeaSDK` from `@opensea/sdk/viem` could not create listings or offers with a bridged wallet. Both now call the adapter's `signTypedData` and `signMessage`, with typed data in the shape the ethers bridge sends (numeric `domain.chainId`, bigints as decimal strings, no `EIP712Domain` in `types`), and throw when the adapter does not support them.
+
+  `walletAdapterToViemClient` now returns `AdapterWalletClient<TChain>` (a `WalletClient` with a `JsonRpcAccount` and the chain you passed) instead of a bare `WalletClient`, so `client.account` is no longer possibly undefined and calls need no `account` argument. viem is imported statically, which the `./viem` entry already required at runtime.
+
+  The README and examples now lead with the viem bridge. The ethers bridge is unchanged and documented as the option for projects already on ethers (`examples/ethers-bridge.ts`).
+
 ## 2.0.1
 
 ### Patch Changes

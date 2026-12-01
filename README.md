@@ -6,8 +6,8 @@ One `WalletAdapter` interface for signing and sending transactions through manag
 
 - Managed providers (Privy, Fireblocks, Bankr) handle gas and nonces server-side. Turnkey and PrivateKey fetch them from an RPC endpoint.
 - `createWalletFromEnv()` picks a provider from environment variables.
-- Optional bridges turn an adapter into a viem `WalletClient` or an ethers `Signer`.
-- The core depends only on Web Crypto and `@noble/hashes` / `@noble/curves`. `viem`, `ethers`, and `@privy-io/node` are optional peer dependencies.
+- Optional bridges turn an adapter into a viem `WalletClient` (recommended) or, for projects already on ethers, an ethers `Signer`.
+- The core depends only on Web Crypto and `@noble/hashes` / `@noble/curves`. `viem`, `ethers`, and `@privy-io/node` are optional peer dependencies; install `viem` to use the viem bridge.
 
 ## Installation
 
@@ -65,12 +65,35 @@ against the key.
 ## Framework bridges
 
 `walletAdapterToViemClient(wallet, chain, rpcUrl)` from `@opensea/wallet-adapters/viem` returns a
-standard viem `WalletClient`. `walletAdapterToEthersSigner(wallet, provider)` from
-`@opensea/wallet-adapters/ethers` returns a standard ethers `Signer`. Both throw
-`WrongChainTypeError` when given a Solana wallet. [examples/bridges.ts](examples/bridges.ts) uses
-both.
+standard viem `WalletClient` whose `account` is always set (typed `AdapterWalletClient<TChain>`, so
+`client.account.address` needs no check). Transactions (`eth_sendTransaction`), typed data
+(`eth_signTypedData_v4`) and messages (`personal_sign`) go through the adapter, and every other
+request goes to `rpcUrl`. `signTypedData` and `signMessage` throw when the adapter does not support
+them. [examples/bridges.ts](examples/bridges.ts) uses it.
 
-`provider` can come from either ethers build, and `new OpenSeaSDK(signer, ...)` from `@opensea/sdk` accepts the signer in ESM and CommonJS projects. The bridge is typed against ethers' ESM declarations, which TypeScript treats as unrelated to the CommonJS ones. An API typed with the CommonJS declarations (`Contract` in a CommonJS project, or `@opensea/seaport-js` in any project) rejects the signer at compile time even though it works at runtime. Cast it to that API's parameter type, as the bridges example does for `Contract`: `signer as unknown as ContractRunner`.
+```ts
+import { createWalletFromEnv } from "@opensea/wallet-adapters"
+import { walletAdapterToViemClient } from "@opensea/wallet-adapters/viem"
+import { base } from "viem/chains"
+
+const walletClient = await walletAdapterToViemClient(
+  createWalletFromEnv(),
+  base,
+  "https://mainnet.base.org",
+)
+```
+
+Pass the client to `OpenSeaSDK` from `@opensea/sdk/viem` as `walletClient`, next to a
+`publicClient` for the same chain.
+
+### ethers
+
+For a project already on ethers v6, `walletAdapterToEthersSigner(wallet, provider)` from
+`@opensea/wallet-adapters/ethers` returns a standard ethers `Signer`
+([examples/ethers-bridge.ts](examples/ethers-bridge.ts)). Both bridges throw `WrongChainTypeError`
+when given a Solana wallet.
+
+`provider` can come from either ethers build, and `new OpenSeaSDK(signer, ...)` from `@opensea/sdk` accepts the signer in ESM and CommonJS projects. The bridge is typed against ethers' ESM declarations, which TypeScript treats as unrelated to the CommonJS ones. An API typed with the CommonJS declarations (`Contract` in a CommonJS project) rejects the signer at compile time even though it works at runtime. Cast it to that API's parameter type, as the ethers example does for `Contract`: `signer as unknown as ContractRunner`.
 
 ## Capabilities
 

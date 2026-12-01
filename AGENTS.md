@@ -16,7 +16,7 @@ pnpm run type-check
 
 - Define the `WalletAdapter` interface and capabilities.
 - Implement adapters for each provider with `fromEnv()` constructors.
-- Provide optional viem and ethers.js bridges.
+- Provide optional viem and ethers.js bridges. viem is the default in the README and `examples/`; the ethers bridge is for projects already on ethers.
 
 ## Rules
 
@@ -32,5 +32,6 @@ pnpm run type-check
 
 - ESM-only, `.js` import extensions.
 - viem and ethers are optional peer dependencies.
+- The viem bridge routes `eth_sendTransaction`, `eth_signTypedData_v4` and `personal_sign` through the adapter and hands `signTypedData` the same shape the ethers bridge does (numeric `domain.chainId`, bigints as decimal strings, no `EIP712Domain` in `types`). Change both bridges together.
 - `createWalletFromEnv()` priority: Privy > Fireblocks > Turnkey > Bankr > PrivateKey (EVM); pass `{ chainType: "svm" }` to select the Solana Privy wallet.
 - Env var pattern: `PROVIDER_FIELD` (e.g. `PRIVY_APP_ID`).

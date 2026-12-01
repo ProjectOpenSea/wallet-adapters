@@ -1,6 +1,9 @@
 import { createRequire } from "node:module"
 import { Contract, Interface } from "ethers"
+import { verifyMessage, verifyTypedData } from "viem"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { describe, expect, it, vi } from "vitest"
+import { PrivateKeyAdapter } from "../adapters/private-key.js"
 import {
   EthersAdapterSigner,
   walletAdapterToEthersSigner,
@@ -149,6 +152,158 @@ describe("walletAdapterToViemClient", () => {
     expect(client.account?.address).toBe(
       "0x1234567890abcdef1234567890abcdef12345678",
     )
+  })
+
+  const VIEM_CHAIN = {
+    id: 8453,
+    name: "Base",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+    rpcUrls: { default: { http: ["https://rpc.example.com"] } },
+  } as any
+
+  it("signs typed data through the adapter, in the shape the ethers bridge sends", async () => {
+    const adapter = createMockAdapter()
+    const client = await walletAdapterToViemClient(
+      adapter,
+      VIEM_CHAIN,
+      "https://rpc.example.com",
+    )
+    const signature = await client.signTypedData({
+      account: client.account!,
+      domain: {
+        name: "Seaport",
+        version: "1.6",
+        chainId: 8453n,
+        verifyingContract: "0x0000000000000068F116a894984e2DB1123eB395",
+      },
+      types: {
+        Mail: [
+          { name: "to", type: "address" },
+          { name: "amount", type: "uint256" },
+        ],
+      },
+      primaryType: "Mail",
+      message: { to: RECIPIENT, amount: 5n },
+    })
+    expect(signature).toBe("0xtyped123")
+    expect(adapter.signTypedData).toHaveBeenCalledWith({
+      domain: {
+        name: "Seaport",
+        version: "1.6",
+        chainId: 8453,
+        // viem lowercases domain addresses when it serializes; the hash is the same.
+        verifyingContract: "0x0000000000000068f116a894984e2db1123eb395",
+      },
+      // viem adds EIP712Domain when it serializes; the bridge strips it again.
+      types: {
+        Mail: [
+          { name: "to", type: "address" },
+          { name: "amount", type: "uint256" },
+        ],
+      },
+      primaryType: "Mail",
+      message: { to: RECIPIENT, amount: "5" },
+    })
+  })
+
+  it("signs messages through the adapter as their UTF-8 bytes", async () => {
+    const adapter = createMockAdapter()
+    const client = await walletAdapterToViemClient(
+      adapter,
+      VIEM_CHAIN,
+      "https://rpc.example.com",
+    )
+    const signature = await client.signMessage({
+      account: client.account!,
+      message: "hello",
+    })
+    expect(signature).toBe("0xsig123")
+    expect(adapter.signMessage).toHaveBeenCalledWith({
+      message: new TextEncoder().encode("hello"),
+    })
+  })
+
+  it("produces signatures that recover to the adapter's address", async () => {
+    // A real adapter end to end: what the bridge hands PrivateKeyAdapter must hash to the digest
+    // viem verifies, for a Seaport-shaped domain with a bigint chainId and uint256 fields.
+    const privateKey = generatePrivateKey()
+    const address = privateKeyToAccount(privateKey).address
+    const client = await walletAdapterToViemClient(
+      new PrivateKeyAdapter({ privateKey, address }),
+      VIEM_CHAIN,
+      "https://rpc.example.com",
+    )
+    const typedData = {
+      domain: {
+        name: "Seaport",
+        version: "1.6",
+        chainId: 8453n,
+        verifyingContract: "0x0000000000000068F116a894984e2DB1123eB395",
+      },
+      types: {
+        Item: [
+          { name: "token", type: "address" },
+          { name: "amount", type: "uint256" },
+        ],
+        Order: [
+          { name: "offerer", type: "address" },
+          { name: "items", type: "Item[]" },
+          { name: "salt", type: "uint256" },
+        ],
+      },
+      primaryType: "Order",
+      message: {
+        offerer: address,
+        items: [{ token: RECIPIENT, amount: 2n ** 200n }],
+        salt: 42n,
+      },
+    } as const
+    const typedSignature = await client.signTypedData({
+      account: client.account!,
+      ...typedData,
+    })
+    expect(
+      await verifyTypedData({
+        address,
+        signature: typedSignature,
+        ...typedData,
+      }),
+    ).toBe(true)
+
+    const messageSignature = await client.signMessage({
+      account: client.account!,
+      message: "hello",
+    })
+    expect(
+      await verifyMessage({
+        address,
+        message: "hello",
+        signature: messageSignature,
+      }),
+    ).toBe(true)
+  })
+
+  it("throws when the adapter cannot sign typed data or messages", async () => {
+    const adapter = createMockAdapter({
+      signMessage: undefined,
+      signTypedData: undefined,
+    })
+    const client = await walletAdapterToViemClient(
+      adapter,
+      VIEM_CHAIN,
+      "https://rpc.example.com",
+    )
+    await expect(
+      client.signMessage({ account: client.account!, message: "hello" }),
+    ).rejects.toThrow("signMessage is not supported by the mock adapter")
+    await expect(
+      client.signTypedData({
+        account: client.account!,
+        types: { Mail: [{ name: "to", type: "address" }] },
+        primaryType: "Mail",
+        message: { to: RECIPIENT },
+      }),
+    ).rejects.toThrow("signTypedData is not supported by the mock adapter")
   })
 })
 
