@@ -105,7 +105,7 @@ function findTypeDeps(
   if (!fields) return
   deps.add(type)
   for (const field of fields) {
-    const baseType = field.type.replace(/\[\d*\]$/, "")
+    const baseType = field.type.replace(/(\[\d*\])+$/, "")
     if (types[baseType]) {
       findTypeDeps(baseType, types, deps)
     }

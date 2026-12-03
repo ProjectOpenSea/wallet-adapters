@@ -1,3 +1,4 @@
+import { bytesToHex, hashTypedData as viemHashTypedData } from "viem"
 import { describe, expect, it } from "vitest"
 import { hashTypedData } from "../util/eip712.js"
 
@@ -162,5 +163,53 @@ describe("hashTypedData address & bytes encoding", () => {
         { Msg: [{ name: "data", type: "bytes32" }] },
       ),
     ).toThrow(/exceeds 32 bytes/i)
+  })
+})
+
+describe("hashTypedData struct arrays", () => {
+  const seaportDomain = {
+    name: "Seaport",
+    version: "1.6",
+    chainId: 1,
+    verifyingContract: "0x0000000000000068F116a894984e2DB1123eB395",
+  } as const
+  const types = {
+    Item: [
+      { name: "token", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    Order: [
+      { name: "offerer", type: "address" },
+      { name: "items", type: "Item[]" },
+    ],
+  }
+  const order = (n: number) => ({
+    offerer: `0x${n.toString(16).padStart(40, "0")}`,
+    items: [{ token: `0x${"aa".repeat(20)}`, amount: String(n) }],
+  })
+
+  // A Seaport bulk order tree of height h is typed `Order[2]` repeated h
+  // times, so a bulk order of 3 or more orders nests the struct array.
+  it.each([
+    1, 2, 3,
+  ])("matches viem for a %i-level nested struct array", height => {
+    const bulkTypes = {
+      ...types,
+      BulkOrder: [{ name: "tree", type: `Order${"[2]".repeat(height)}` }],
+    }
+    let tree: unknown = [order(1), order(2)]
+    for (let level = 1; level < height; level++) tree = [tree, tree]
+    const message = { tree }
+
+    const expected = viemHashTypedData({
+      domain: seaportDomain,
+      types: bulkTypes,
+      primaryType: "BulkOrder",
+      message,
+    })
+
+    expect(
+      bytesToHex(hashTypedData(seaportDomain, "BulkOrder", message, bulkTypes)),
+    ).toBe(expected)
   })
 })
