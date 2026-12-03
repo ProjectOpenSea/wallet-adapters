@@ -1,5 +1,11 @@
 # @opensea/wallet-adapters
 
+## 2.1.1
+
+### Patch Changes
+
+- Fix the EIP-712 type hash for struct arrays nested two or more levels deep (`Order[2][2]`). The referenced struct types were left out of `encodeType`, so `PrivateKeyAdapter`, `TurnkeyAdapter` and `FireblocksAdapter` signed the wrong digest for Seaport bulk orders of 3 or more orders, which Seaport rejects with `InvalidSigner`. Thanks [@erkancamli](https://github.com/erkancamli) ([wallet-adapters#3](https://github.com/ProjectOpenSea/wallet-adapters/pull/3)).
+
 ## 2.1.0
 
 ### Minor Changes
