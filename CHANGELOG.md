@@ -1,5 +1,11 @@
 # @opensea/wallet-adapters
 
+## 2.1.2
+
+### Patch Changes
+
+- 5651b44: Update the standalone examples to pnpm 12.26.0 without changing their project dependencies or allowing additional build scripts. Keep viem types compatible between development builds of the SDKs and wallet adapters.
+
 ## 2.1.1
 
 ### Patch Changes
